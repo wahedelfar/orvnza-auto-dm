@@ -4,3 +4,18 @@
 
 [functions]
   node_bundler = "esbuild"
+
+[[redirects]]
+  from = "/status"
+  to = "/.netlify/functions/run/status"
+  status = 200
+
+[[redirects]]
+  from = "/run"
+  to = "/.netlify/functions/run/run"
+  status = 200
+
+[[redirects]]
+  from = "/"
+  to = "/.netlify/functions/run"
+  status = 200
