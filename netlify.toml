@@ -21,6 +21,11 @@
   status = 200
 
 [[redirects]]
+  from = "/privacy"
+  to = "/.netlify/functions/privacy"
+  status = 200
+
+[[redirects]]
   from = "/wa"
   to = "/.netlify/functions/wa"
   status = 200
