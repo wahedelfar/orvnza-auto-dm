@@ -590,43 +590,21 @@ async function runFbSweep(env, dryRun = false, maxOverride = 0) {
       const rule = findMatchingRule(text, "", rules); // media-filtered rules never match FB
       if (!rule) continue;
 
-      const publicReply = PUBLIC_REPLIES[Math.floor(Math.random() * PUBLIC_REPLIES.length)];
-
       if (dryRun) {
-        actions.push({ dryRun: true, postId, user: fromName, comment: text.slice(0, 40), publicReply });
+        actions.push({ dryRun: true, mode: "public", postId, user: fromName, comment: text.slice(0, 40), reply: rule.dmMessage.slice(0, 60) });
         messagedUsers.add(userKey);
         sentThisRun++;
         continue;
       }
 
       try {
-        // New-Pages-experience comment ids from the edge are not always the
-        // canonical node id — try the plausible forms for private_replies.
-        const suffix = cid.includes("_") ? cid.slice(cid.lastIndexOf("_") + 1) : cid;
-        const candidates = Array.from(new Set([cid, suffix, `${postId}_${suffix}`]));
-        let sentId = null;
-        let lastErr = null;
-        for (const cand of candidates) {
-          try {
-            budget--;
-            await apiFetch(`${FB_API}/${cand}/private_replies`, token, "POST", { message: rule.dmMessage });
-            sentId = cand;
-            break;
-          } catch (e) {
-            lastErr = e;
-          }
-        }
-        if (!sentId) throw lastErr || new Error("private_replies failed for all id forms");
-        try {
-          budget--;
-          await apiFetch(`${FB_API}/${sentId}/comments`, token, "POST", { message: publicReply });
-        } catch (pubErr) {
-          actions.push({ warn: `FB public reply failed for ${cid}: ${pubErr.message}` });
-          if (isRateLimitError(pubErr.message)) {
-            rateLimited = true;
-            state.cooldownUntil = Math.floor(Date.now() / 1000) + RATE_LIMIT_COOLDOWN_SEC;
-          }
-        }
+        // FB private replies are gated behind Meta Advanced Access (App
+        // Review) — proven 2026-11-28: private_replies fails 100/33 with a
+        // valid Page token while public replies succeed. Public-reply mode
+        // (owner's decision): the rule's Sheet message is posted as a public
+        // reply under the matching comment.
+        budget--;
+        await apiFetch(`${FB_API}/${cid}/comments`, token, "POST", { message: rule.dmMessage });
         processedSet.add(cid);
         state.processed.push(cid);
         messagedUsers.add(userKey);
@@ -635,9 +613,9 @@ async function runFbSweep(env, dryRun = false, maxOverride = 0) {
         state.cooldownUntil = 0;
         stateDirty = true;
         sentThisRun++;
-        actions.push({ sent: true, postId, user: fromName, publicReply, idForm: sentId });
+        actions.push({ sent: true, mode: "public", postId, user: fromName });
       } catch (dmErr) {
-        actions.push({ error: `FB private reply failed for ${fromName} (${cid}): ${dmErr.message}` });
+        actions.push({ error: `FB public reply failed for ${fromName} (${cid}): ${dmErr.message}` });
         if (isRateLimitError(dmErr.message)) {
           rateLimited = true;
           state.cooldownUntil = Math.floor(Date.now() / 1000) + RATE_LIMIT_COOLDOWN_SEC;
