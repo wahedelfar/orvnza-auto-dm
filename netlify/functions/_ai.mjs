@@ -47,7 +47,7 @@ export async function aiReply(env, commentText, platform = "") {
   if (!key) return null;
   const text = String(commentText || "").trim();
   if (text.length < 2) return null;
-  const model = (env.AI_MODEL || "").trim() || "llama-3.3-70b-versatile";
+  const model = (env.AI_MODEL || "").trim() || "qwen/qwen3.8-27b";
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);

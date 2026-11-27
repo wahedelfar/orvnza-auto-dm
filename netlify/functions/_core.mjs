@@ -711,7 +711,7 @@ export default {
           sentLastHour: lastHour,
           hourlyCap: MAX_DMS_PER_HOUR,
           cooldownMinutesRemaining: cooldownMinLeft,
-          ai: { configured: !!((env.AI_API_KEY || "").trim()), model: (env.AI_MODEL || "").trim() || "llama-3.3-70b-versatile" },
+          ai: { configured: !!((env.AI_API_KEY || "").trim()), model: (env.AI_MODEL || "").trim() || "qwen/qwen3.8-27b" },
           facebook: {
             configured: !!((env.FB_PAGE_TOKEN || "").trim() && (env.FB_PAGE_ID || "").trim()),
             pageId: (env.FB_PAGE_ID || "").trim() || null,
