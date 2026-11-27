@@ -19,3 +19,8 @@
   from = "/"
   to = "/.netlify/functions/run"
   status = 200
+
+[[redirects]]
+  from = "/wa"
+  to = "/.netlify/functions/wa"
+  status = 200
