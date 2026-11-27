@@ -13,7 +13,10 @@
  *   Variable             : OWN_USERNAME      (e.g. "your_instagram_username")
  *   Variable             : SHEET_CSV_URL     (Published Google Sheet CSV URL)
  *   Secret               : ADMIN_SECRET      (Any strong password you pick for /status and /run?dry=1)
+ *   Secret (optional)    : AI_API_KEY        (Groq key — enables the AI reply layer for comments no Sheet rule matches)
  */
+
+import { aiReply } from "./_ai.mjs";
 
 const API_VERSION = "v21.0";
 const MAX_REELS_TO_SCAN = 3;
@@ -398,12 +401,17 @@ async function runSweep(env, dryRun = false, maxOverride = 0) {
       if (messagedUsers.has(userKey)) continue;
 
       const rule = findMatchingRule(text, mediaId, rules);
-      if (!rule) continue;
+      let aiText = null;
+      if (!rule) {
+        // AI layer: no Sheet rule matched — answer from the catalog or skip.
+        aiText = await aiReply(env, text, "instagram");
+        if (!aiText) continue;
+      }
 
       const publicReply = PUBLIC_REPLIES[Math.floor(Math.random() * PUBLIC_REPLIES.length)];
 
       if (dryRun) {
-        actions.push({ dryRun: true, mediaId, user: `@${username}`, comment: text.slice(0, 40), publicReply });
+        actions.push({ dryRun: true, ai: !!aiText, mediaId, user: `@${username}`, comment: text.slice(0, 40), publicReply, replyPreview: aiText ? aiText.slice(0, 80) : undefined });
         messagedUsers.add(userKey);
         sentThisRun++;
         continue;
@@ -412,7 +420,7 @@ async function runSweep(env, dryRun = false, maxOverride = 0) {
       try {
         // Send Private Reply (ManyChat-style Generic Template Button Card if URL present)
         subrequestBudget--;
-        const dmPayload = buildDmPayload(cid, rule.dmMessage);
+        const dmPayload = rule ? buildDmPayload(cid, rule.dmMessage) : { recipient: { comment_id: cid }, message: { text: aiText } };
         await apiFetch(`${base}/${igUserId}/messages`, token, "POST", dmPayload);
 
         // Send Randomized Public Reply
@@ -437,7 +445,7 @@ async function runSweep(env, dryRun = false, maxOverride = 0) {
         state.cooldownUntil = 0;
         stateDirty = true;
         sentThisRun++;
-        actions.push({ sent: true, mediaId, user: `@${username}`, publicReply });
+        actions.push({ sent: true, ai: !!aiText, mediaId, user: `@${username}`, publicReply });
       } catch (dmErr) {
         actions.push({ error: `DM failed for @${username} (${cid}): ${dmErr.message}` });
         if (isRateLimitError(dmErr.message)) {
@@ -588,10 +596,16 @@ async function runFbSweep(env, dryRun = false, maxOverride = 0) {
       if (messagedUsers.has(userKey)) continue;
 
       const rule = findMatchingRule(text, "", rules); // media-filtered rules never match FB
-      if (!rule) continue;
+      let aiText = null;
+      if (!rule) {
+        // AI layer: no Sheet rule matched — answer from the catalog or skip.
+        aiText = await aiReply(env, text, "facebook");
+        if (!aiText) continue;
+      }
+      const replyText = rule ? rule.dmMessage : aiText;
 
       if (dryRun) {
-        actions.push({ dryRun: true, mode: "public", postId, user: fromName, comment: text.slice(0, 40), reply: rule.dmMessage.slice(0, 60) });
+        actions.push({ dryRun: true, mode: "public", ai: !!aiText, postId, user: fromName, comment: text.slice(0, 40), reply: replyText.slice(0, 60) });
         messagedUsers.add(userKey);
         sentThisRun++;
         continue;
@@ -601,10 +615,11 @@ async function runFbSweep(env, dryRun = false, maxOverride = 0) {
         // FB private replies are gated behind Meta Advanced Access (App
         // Review) — proven 2026-11-28: private_replies fails 100/33 with a
         // valid Page token while public replies succeed. Public-reply mode
-        // (owner's decision): the rule's Sheet message is posted as a public
-        // reply under the matching comment.
+        // (owner's decision): the reply (Sheet rule message, or the AI
+        // layer's catalog answer) is posted as a public reply under the
+        // matching comment.
         budget--;
-        await apiFetch(`${FB_API}/${cid}/comments`, token, "POST", { message: rule.dmMessage });
+        await apiFetch(`${FB_API}/${cid}/comments`, token, "POST", { message: replyText });
         processedSet.add(cid);
         state.processed.push(cid);
         messagedUsers.add(userKey);
@@ -613,7 +628,7 @@ async function runFbSweep(env, dryRun = false, maxOverride = 0) {
         state.cooldownUntil = 0;
         stateDirty = true;
         sentThisRun++;
-        actions.push({ sent: true, mode: "public", postId, user: fromName });
+        actions.push({ sent: true, mode: "public", ai: !!aiText, postId, user: fromName });
       } catch (dmErr) {
         actions.push({ error: `FB public reply failed for ${fromName} (${cid}): ${dmErr.message}` });
         if (isRateLimitError(dmErr.message)) {
@@ -696,6 +711,7 @@ export default {
           sentLastHour: lastHour,
           hourlyCap: MAX_DMS_PER_HOUR,
           cooldownMinutesRemaining: cooldownMinLeft,
+          ai: { configured: !!((env.AI_API_KEY || "").trim()), model: (env.AI_MODEL || "").trim() || "llama-3.3-70b-versatile" },
           facebook: {
             configured: !!((env.FB_PAGE_TOKEN || "").trim() && (env.FB_PAGE_ID || "").trim()),
             pageId: (env.FB_PAGE_ID || "").trim() || null,
@@ -719,6 +735,13 @@ export default {
         const instagram = await runSweep(env, dry, maxParam);
         const facebook = await runFbSweep(env, dry, maxParam);
         return Response.json({ ok: true, instagram, facebook });
+      }
+
+      if (url.pathname === "/ai-test") {
+        const q = url.searchParams.get("q") || "";
+        const platform = (url.searchParams.get("platform") || "facebook").toLowerCase();
+        const reply = await aiReply(env, q, platform);
+        return Response.json({ ok: true, aiConfigured: !!((env.AI_API_KEY || "").trim()), question: q, reply });
       }
 
       return Response.json({

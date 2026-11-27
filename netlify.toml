@@ -21,6 +21,11 @@
   status = 200
 
 [[redirects]]
+  from = "/ai-test"
+  to = "/.netlify/functions/run/ai-test"
+  status = 200
+
+[[redirects]]
   from = "/privacy"
   to = "/.netlify/functions/privacy"
   status = 200
