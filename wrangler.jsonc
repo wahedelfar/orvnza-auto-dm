@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "sysy-ig-auto-dm",
+  "name": "orvnza-auto-dm",
   "main": "worker.js",
   "compatibility_date": "2026-11-01",
   "triggers": {

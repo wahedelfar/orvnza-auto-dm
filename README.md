@@ -1,14 +1,6 @@
-# Sysy IG Auto-DM — بديل ManyChat مجاني 100% (24/7 على Cloudflare Workers + Meta Official API)
+# ORVNZA Auto DM — رد تلقائي على تعليقات إنستجرام ورسائل خاصة (24/7)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Cost: $0/month](https://img.shields.io/badge/Cost-%240%2Fmonth-brightgreen.svg)](#)
-[![Meta Official API](https://img.shields.io/badge/API-Meta%20Graph%20v21.0-1877F2.svg)](#)
-
-نظام سحابي مفتوح المصدر للرد التلقائي على تعليقات إنستجرام وإرسال رسائل خاصة (DM) على هيئة **بطاقة بزر رسمي (Generic Template Button Card)** — يعمل **24/7** مجاناً بالكامل حتى عند إغلاق جهازك، وتُدار قواعده بالكامل من **Google Sheets** خلال ثوانٍ دون تعديل الكود أو استخراج `media_id`.
-
-📖 **الدليل العربي التفصيلي خطوة بخطوة (مع برومبت حل الأعطال والمقارنة الكاملة):**
-[بديل ManyChat مجاني 100%: نظام رد تلقائي لإنستجرام يعمل 24/7 (2026) — نادي القراءة العملية](https://www.prceg.com/2026/11/instagram-auto-dm.html)
----
+نظام خفيف مفتوح المصدر يرد تلقائيًا على تعليقات إنستجرام ويرسل رسالة خاصة (DM) على هيئة **بطاقة بزر رسمي** لمن علّق بكلمة مفتاحية — يعمل **24/7** على **Cloudflare Workers** و**Meta Official Instagram Graph API**، وتُدار قواعده بالكامل من **Google Sheets** خلال ثوانٍ دون تعديل الكود أو استخراج `media_id`. بديل عملي مجاني لأدوات الرد المدفوعة.
 
 ## ✨ المميزات الرئيسية | Key Features
 
@@ -81,7 +73,7 @@ npx wrangler deploy
 
 > **عند النشر عبر لوحة Cloudflare Dashboard:**
 > - أنشئ Namespace باسم `ig_auto_dm_state` من **Storage & databases → KV**.
-> - أنشئ Worker باسم `sysy-ig-auto-dm`، والصق محتوى `worker.js` ثم اضغط **Deploy**.
+> - أنشئ Worker باسم `orvnza-auto-dm`، والصق محتوى `worker.js` ثم اضغط **Deploy**.
 > - من **Settings → Bindings** اربط `STATE_KV` بـ `ig_auto_dm_state`.
 > - من **Settings → Variables and Secrets** أضف:
 >   - `IG_ACCESS_TOKEN` *(Secret)*
@@ -95,11 +87,11 @@ npx wrangler deploy
 افتح الروابط التالية في متصفحك بعد استبدال نطاق الـ Worker وكلمة السر:
 
 1. **فحص الاتصال والقواعد (`0` رسائل مرسلة):**
-   `https://sysy-ig-auto-dm.<your-subdomain>.workers.dev/status?secret=YOUR_ADMIN_SECRET`
+   `https://orvnza-auto-dm.<your-subdomain>.workers.dev/status?secret=YOUR_ADMIN_SECRET`
 2. **محاكاة جافة (`Dry-Run` — بدون إرسال فعلي):**
-   `https://sysy-ig-auto-dm.<your-subdomain>.workers.dev/run?dry=1&secret=YOUR_ADMIN_SECRET`
+   `https://orvnza-auto-dm.<your-subdomain>.workers.dev/run?dry=1&secret=YOUR_ADMIN_SECRET`
 3. **اختبار حقيقي لرسالة واحدة فقط:**
-   `https://sysy-ig-auto-dm.<your-subdomain>.workers.dev/run?max=1&secret=YOUR_ADMIN_SECRET`
+   `https://orvnza-auto-dm.<your-subdomain>.workers.dev/run?max=1&secret=YOUR_ADMIN_SECRET`
 
 ---
 

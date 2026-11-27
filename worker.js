@@ -487,7 +487,7 @@ export default {
 
     const adminSecret = (env.ADMIN_SECRET || "").trim();
     if (!adminSecret || secret !== adminSecret) {
-      return new Response("Sysy IG Auto-DM Worker is running.", { status: 200 });
+      return new Response("ORVNZA Auto DM Worker is running.", { status: 200 });
     }
 
     try {
