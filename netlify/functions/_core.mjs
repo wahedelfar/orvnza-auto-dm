@@ -600,11 +600,26 @@ async function runFbSweep(env, dryRun = false, maxOverride = 0) {
       }
 
       try {
-        budget--;
-        await apiFetch(`${FB_API}/${cid}/private_replies`, token, "POST", { message: rule.dmMessage });
+        // New-Pages-experience comment ids from the edge are not always the
+        // canonical node id — try the plausible forms for private_replies.
+        const suffix = cid.includes("_") ? cid.slice(cid.lastIndexOf("_") + 1) : cid;
+        const candidates = Array.from(new Set([cid, suffix, `${postId}_${suffix}`]));
+        let sentId = null;
+        let lastErr = null;
+        for (const cand of candidates) {
+          try {
+            budget--;
+            await apiFetch(`${FB_API}/${cand}/private_replies`, token, "POST", { message: rule.dmMessage });
+            sentId = cand;
+            break;
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        if (!sentId) throw lastErr || new Error("private_replies failed for all id forms");
         try {
           budget--;
-          await apiFetch(`${FB_API}/${cid}/comments`, token, "POST", { message: publicReply });
+          await apiFetch(`${FB_API}/${sentId}/comments`, token, "POST", { message: publicReply });
         } catch (pubErr) {
           actions.push({ warn: `FB public reply failed for ${cid}: ${pubErr.message}` });
           if (isRateLimitError(pubErr.message)) {
@@ -620,7 +635,7 @@ async function runFbSweep(env, dryRun = false, maxOverride = 0) {
         state.cooldownUntil = 0;
         stateDirty = true;
         sentThisRun++;
-        actions.push({ sent: true, postId, user: fromName, publicReply });
+        actions.push({ sent: true, postId, user: fromName, publicReply, idForm: sentId });
       } catch (dmErr) {
         actions.push({ error: `FB private reply failed for ${fromName} (${cid}): ${dmErr.message}` });
         if (isRateLimitError(dmErr.message)) {
