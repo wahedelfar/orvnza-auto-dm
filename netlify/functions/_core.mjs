@@ -470,13 +470,204 @@ async function runSweep(env, dryRun = false, maxOverride = 0) {
   };
 }
 
+/* ================= Facebook Page sweep (added 2026-11-28) =================
+ * Same Sheet rules, same caps, separate state key ("fb-state").
+ * Env: FB_PAGE_ID + FB_PAGE_TOKEN (system-user token, never expires).
+ * Rules carrying a media filter stay IG-only (they never match here).
+ * Flow per matched comment: private reply (the rule message as text)
+ * + a randomized public reply, exactly like the IG side.
+ */
+const FB_API = `https://graph.facebook.com/${API_VERSION}`;
+const MAX_POSTS_TO_SCAN = 5;
+const MAX_FB_COMMENT_PAGES = 2;
+
+async function loadFbState(env) {
+  if (!env.STATE_KV) return { processed: [], usersByPost: {}, sentTs: [], cooldownUntil: 0 };
+  const raw = await env.STATE_KV.get("fb-state", "json");
+  if (!raw) return { processed: [], usersByPost: {}, sentTs: [], cooldownUntil: 0 };
+  return {
+    processed: Array.isArray(raw.processed) ? raw.processed : [],
+    usersByPost: raw.usersByPost && typeof raw.usersByPost === "object" ? raw.usersByPost : {},
+    sentTs: Array.isArray(raw.sentTs) ? raw.sentTs : [],
+    cooldownUntil: Number(raw.cooldownUntil || 0),
+  };
+}
+
+async function saveFbState(env, state) {
+  if (!env.STATE_KV) return;
+  if (state.processed.length > 3000) state.processed = state.processed.slice(-3000);
+  await env.STATE_KV.put("fb-state", JSON.stringify(state));
+}
+
+async function runFbSweep(env, dryRun = false, maxOverride = 0) {
+  const token = (env.FB_PAGE_TOKEN || "").trim();
+  const pageId = (env.FB_PAGE_ID || "").trim();
+  if (!token || !pageId) return { configured: false };
+  const maxSendsThisRun = maxOverride > 0 ? Math.min(maxOverride, MAX_SENDS_PER_RUN) : MAX_SENDS_PER_RUN;
+
+  const state = await loadFbState(env);
+  const processedSet = new Set(state.processed);
+  const nowSec = Math.floor(Date.now() / 1000);
+  state.sentTs = state.sentTs.filter((t) => t >= nowSec - 3600);
+
+  if (!dryRun && state.cooldownUntil && nowSec < state.cooldownUntil) {
+    return { configured: true, ok: true, paused: true, reason: `FB rate-limit cooldown (${Math.ceil((state.cooldownUntil - nowSec) / 60)} min left)`, sentThisRun: 0, sentLastHour: state.sentTs.length };
+  }
+  if (!dryRun && state.sentTs.length >= MAX_DMS_PER_HOUR) {
+    return { configured: true, ok: true, paused: true, reason: `FB hourly cap reached (${state.sentTs.length}/${MAX_DMS_PER_HOUR})`, sentThisRun: 0, sentLastHour: state.sentTs.length };
+  }
+
+  const rules = await loadRules(env);
+  if (rules.length === 0) return { configured: true, ok: true, message: "No active rules.", sentThisRun: 0 };
+
+  let postsRes;
+  try {
+    postsRes = await apiFetch(`${FB_API}/${pageId}/posts?fields=id,created_time&limit=${MAX_POSTS_TO_SCAN}`, token);
+  } catch (err) {
+    if (!dryRun && isRateLimitError(err.message)) {
+      state.cooldownUntil = nowSec + RATE_LIMIT_COOLDOWN_SEC;
+      await saveFbState(env, state);
+      return { configured: true, ok: true, paused: true, reason: `FB rate limit on posts fetch: ${err.message}`, sentThisRun: 0 };
+    }
+    throw err;
+  }
+  const posts = (postsRes.data || []).filter((p) => isWithin7Days(p.created_time));
+
+  let sentThisRun = 0;
+  let scannedComments = 0;
+  let rateLimited = false;
+  let stateDirty = false;
+  const actions = [];
+  let budget = 44;
+  budget -= 2; // sheet + posts list
+
+  for (const post of posts) {
+    if (rateLimited || sentThisRun >= maxSendsThisRun || budget < 4) break;
+    const postId = String(post.id);
+    const messagedUsers = new Set(state.usersByPost[postId] || []);
+
+    const fields = encodeURIComponent("id,message,from{id,name},created_time");
+    let nextUrl = `${FB_API}/${postId}/comments?fields=${fields}&limit=100`;
+    const comments = [];
+    let pages = 0;
+    while (nextUrl && pages < MAX_FB_COMMENT_PAGES && budget > 4) {
+      budget--;
+      try {
+        const cRes = await apiFetch(nextUrl, token);
+        comments.push(...(cRes.data || []));
+        nextUrl = cRes.paging?.next || null;
+        pages++;
+      } catch (cErr) {
+        if (!dryRun && isRateLimitError(cErr.message)) {
+          rateLimited = true;
+          state.cooldownUntil = Math.floor(Date.now() / 1000) + RATE_LIMIT_COOLDOWN_SEC;
+          stateDirty = true;
+          actions.push({ rateLimited: true, error: cErr.message });
+          break;
+        }
+        throw cErr;
+      }
+    }
+    if (rateLimited) break;
+
+    comments.sort((a, b) => String(a.created_time || "").localeCompare(String(b.created_time || "")));
+    scannedComments += comments.length;
+
+    for (const c of comments) {
+      if (rateLimited || sentThisRun >= maxSendsThisRun || budget < 3) break;
+      if (!dryRun && state.sentTs.length >= MAX_DMS_PER_HOUR) break;
+
+      const cid = String(c.id || "");
+      const text = c.message || "";
+      const fromId = String(c.from?.id || "");
+      const fromName = c.from?.name || "";
+      if (!cid || processedSet.has(cid)) continue;
+      if (fromId && fromId === pageId) continue; // the Page's own comments
+      if (!isWithin7Days(c.created_time)) continue;
+      const userKey = fromId || cid;
+      if (messagedUsers.has(userKey)) continue;
+
+      const rule = findMatchingRule(text, "", rules); // media-filtered rules never match FB
+      if (!rule) continue;
+
+      const publicReply = PUBLIC_REPLIES[Math.floor(Math.random() * PUBLIC_REPLIES.length)];
+
+      if (dryRun) {
+        actions.push({ dryRun: true, postId, user: fromName, comment: text.slice(0, 40), publicReply });
+        messagedUsers.add(userKey);
+        sentThisRun++;
+        continue;
+      }
+
+      try {
+        budget--;
+        await apiFetch(`${FB_API}/${cid}/private_replies`, token, "POST", { message: rule.dmMessage });
+        try {
+          budget--;
+          await apiFetch(`${FB_API}/${cid}/comments`, token, "POST", { message: publicReply });
+        } catch (pubErr) {
+          actions.push({ warn: `FB public reply failed for ${cid}: ${pubErr.message}` });
+          if (isRateLimitError(pubErr.message)) {
+            rateLimited = true;
+            state.cooldownUntil = Math.floor(Date.now() / 1000) + RATE_LIMIT_COOLDOWN_SEC;
+          }
+        }
+        processedSet.add(cid);
+        state.processed.push(cid);
+        messagedUsers.add(userKey);
+        state.usersByPost[postId] = Array.from(messagedUsers);
+        state.sentTs.push(Math.floor(Date.now() / 1000));
+        state.cooldownUntil = 0;
+        stateDirty = true;
+        sentThisRun++;
+        actions.push({ sent: true, postId, user: fromName, publicReply });
+      } catch (dmErr) {
+        actions.push({ error: `FB private reply failed for ${fromName} (${cid}): ${dmErr.message}` });
+        if (isRateLimitError(dmErr.message)) {
+          rateLimited = true;
+          state.cooldownUntil = Math.floor(Date.now() / 1000) + RATE_LIMIT_COOLDOWN_SEC;
+          stateDirty = true;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!dryRun && stateDirty) await saveFbState(env, state);
+
+  return {
+    configured: true,
+    ok: true,
+    dryRun,
+    rateLimited,
+    activeRules: rules.length,
+    postsScanned: posts.length,
+    commentsScanned: scannedComments,
+    sentThisRun,
+    sentLastHour: state.sentTs.length,
+    hourlyCap: MAX_DMS_PER_HOUR,
+    actions,
+  };
+}
+
 export default {
   // 1) Automatic 24/7 Cron Trigger (every 5 minutes)
   async scheduled(event, env, ctx) {
     ctx.waitUntil(
-      runSweep(env, false).then((res) => {
-        console.log("CRON_RESULT:", JSON.stringify(res));
-      })
+      (async () => {
+        try {
+          const ig = await runSweep(env, false);
+          console.log("CRON_IG_RESULT:", JSON.stringify(ig));
+        } catch (e) {
+          console.log("CRON_IG_ERROR:", e.message);
+        }
+        try {
+          const fb = await runFbSweep(env, false);
+          console.log("CRON_FB_RESULT:", JSON.stringify(fb));
+        } catch (e) {
+          console.log("CRON_FB_ERROR:", e.message);
+        }
+      })()
     );
   },
 
@@ -493,11 +684,16 @@ export default {
     try {
       if (url.pathname === "/status") {
         const state = await loadState(env);
+        const fbState = await loadFbState(env);
         const rules = await loadRules(env);
         const nowSec = Math.floor(Date.now() / 1000);
         const lastHour = state.sentTs.filter((t) => t >= nowSec - 3600).length;
+        const fbLastHour = fbState.sentTs.filter((t) => t >= nowSec - 3600).length;
         const cooldownMinLeft = state.cooldownUntil && nowSec < state.cooldownUntil
           ? Math.ceil((state.cooldownUntil - nowSec) / 60)
+          : 0;
+        const fbCooldownMinLeft = fbState.cooldownUntil && nowSec < fbState.cooldownUntil
+          ? Math.ceil((fbState.cooldownUntil - nowSec) / 60)
           : 0;
         return Response.json({
           ok: true,
@@ -507,14 +703,29 @@ export default {
           sentLastHour: lastHour,
           hourlyCap: MAX_DMS_PER_HOUR,
           cooldownMinutesRemaining: cooldownMinLeft,
+          facebook: {
+            configured: !!((env.FB_PAGE_TOKEN || "").trim() && (env.FB_PAGE_ID || "").trim()),
+            pageId: (env.FB_PAGE_ID || "").trim() || null,
+            totalProcessedComments: fbState.processed.length,
+            sentLastHour: fbLastHour,
+            cooldownMinutesRemaining: fbCooldownMinLeft,
+          },
         });
       }
 
       if (url.pathname === "/run") {
         const dry = url.searchParams.get("dry") === "1";
         const maxParam = parseInt(url.searchParams.get("max") || "0", 10) || 0;
-        const result = await runSweep(env, dry, maxParam);
-        return Response.json(result);
+        const platform = (url.searchParams.get("platform") || "all").toLowerCase();
+        if (platform === "ig") {
+          return Response.json(await runSweep(env, dry, maxParam));
+        }
+        if (platform === "fb") {
+          return Response.json(await runFbSweep(env, dry, maxParam));
+        }
+        const instagram = await runSweep(env, dry, maxParam);
+        const facebook = await runFbSweep(env, dry, maxParam);
+        return Response.json({ ok: true, instagram, facebook });
       }
 
       return Response.json({
