@@ -1,0 +1,13 @@
+name: Auto DM — 5-minute sweep ping
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger sweep on Vercel
+        run: |
+          curl -s --max-time 120 "https://orvnza-auto-dm.vercel.app/run?secret=${{ secrets.AUTO_DM_ADMIN_SECRET }}" | head -c 400
+          echo
