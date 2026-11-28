@@ -1,13 +1,13 @@
 # ORVNZA Auto DM — رد تلقائي لـ٣ منصات: إنستجرام وفيسبوك وواتساب (24/7)
 
-نظام **ORVNZA Studio** للرد التلقائي على **٣ منصات** من مكان واحد وبنفس قواعد **Google Sheets**: يفحص تعليقات **إنستجرام وفيسبوك** كل ٥ دقائق، ومن علّق بكلمة مفتاحية يصله **رد خاص** (DM في إنستجرام / Private Reply في فيسبوك) على هيئة **بطاقة بزر رسمي** + رد عام تحت تعليقه — ويستقبل رسائل **واتساب** عبر Webhook فوري فيرد عليها في نفس اللحظة. يعمل **24/7** على **Netlify** (بورت كامل من نسخة Cloudflare Workers الأصلية، المحفوظة في `worker.js`) و**Meta Graph API الرسمي**. بديل عملي مجاني لأدوات الرد المدفوعة.
+نظام **ORVNZA Studio** للرد التلقائي على **٣ منصات** من مكان واحد وبنفس قواعد **Google Sheets**: يفحص تعليقات **إنستجرام وفيسبوك** كل ٥ دقائق، ومن علّق بكلمة مفتاحية يصله الرد (DM خاص ببطاقة زر في إنستجرام / رد عام في فيسبوك — لأن ميتا تحجب الرد الخاص هناك خلف مراجعة التطبيقات)، وأي تعليق خارج القواعد تتولاه **طبقة ذكاء اصطناعي** ترد من كتالوج منتجاتك الحقيقي أو تتركه بلا رد — ويستقبل رسائل **واتساب** عبر Webhook فوري فيرد عليها في نفس اللحظة. يعمل **24/7** على **Netlify** وبـ **Meta Graph API الرسمي**. بديل عملي مجاني لأدوات الرد المدفوعة، ومكتوب من الصفر بواسطة ORVNZA Studio.
 
 ## 🌐 المنصات الثلاث | Platforms
 
 | المنصة | آلية العمل | التفعيل |
 | :--- | :--- | :--- |
 | **إنستجرام** | مسح كل ٥ دقائق لأحدث ٣ ريلز → DM بطاقة بزر + رد عام | `IG_ACCESS_TOKEN` + `IG_USER_ID` + `OWN_USERNAME` |
-| **فيسبوك** | مسح كل ٥ دقائق لأحدث منشورات الصفحة → Private Reply + رد عام | `FB_PAGE_ID` + `FB_PAGE_TOKEN` |
+| **فيسبوك** | مسح كل ٥ دقائق لأحدث منشورات الصفحة → رد عام برسالة القاعدة (الخاص محجوب من ميتا خلف المراجعة) | `FB_PAGE_ID` + `FB_PAGE_TOKEN` |
 | **واتساب** | Webhook فوري على `/wa` → رد نصي فوري على الرسائل الواردة | `WA_PHONE_NUMBER_ID` + `WA_VERIFY_TOKEN` (يُفعَّل عند ربط رقم واتساب أعمال) |
 
 ## ✨ المميزات الرئيسية | Key Features
@@ -31,7 +31,7 @@
 
 ```text
 ├── netlify/functions/
-│   ├── _core.mjs             # المحرك العامل: مسح إنستجرام + مسح فيسبوك (نسخة ORVNZA Studio)
+│   ├── _engine.mjs           # المحرك (كود ORVNZA Studio من الصفر): مسح إنستجرام + فيسبوك + القواعد والحالة
 │   ├── _ai.mjs               # طبقة الرد بالذكاء الاصطناعي: كتالوج حقيقي + توليد الرد أو SKIP
 │   ├── privacy.mjs           # صفحة سياسة الخصوصية وحذف البيانات (/privacy)
 │   ├── _env.mjs              # طبقة التوافق: متغيرات Netlify + Blobs بديل STATE_KV
@@ -39,10 +39,8 @@
 │   ├── cron.mjs              # جدولة كل ٥ دقائق (Scheduled Function)
 │   └── wa.mjs                # Webhook واتساب الفوري (/wa) — يُفعَّل عند ربط رقم
 ├── netlify.toml              # إعدادات Netlify وإعادة التوجيه
-├── worker.js                 # النسخة الأصلية لـ Cloudflare Workers (مرجع)
-├── wrangler.jsonc            # ملف إعدادات Cloudflare Workers وCron وKV
 ├── ig_rules_template.csv     # قالب جدول القواعد الجاهز للاستيراد في Google Sheets
-├── LICENSE                   # رخصة MIT — © ORVNZA Studio (التطوير الحالي) والمؤلف الأصلي للمحرك
+├── LICENSE                   # رخصة MIT — © ORVNZA Studio
 ├── .gitignore                # حماية ملفات الأسرار المحلية (.dev.vars / .wrangler)
 └── README.md                 # دليل التشغيل والتوثيق
 ```
@@ -76,48 +74,33 @@
 2. من القائمة العلوية: **File → Share → Publish to web**.
 3. اختر الورقة (`Sheet1`)، وغير الصيغة إلى **`Comma-separated values (.csv)`**، ثم انسخ الرابط الناتج (`SHEET_CSV_URL`).
 
-### 3) إنشاء Workers KV ونشر الـ Worker على Cloudflare
-يمكنك النشر عبر لوحة تحكم Cloudflare مباشرة أو عبر Wrangler CLI:
-
-```bash
-# 1. إنشاء مساحة تخزين KV
-npx wrangler kv namespace create STATE_KV
-
-# 2. ضع رقم الـ KV ID في wrangler.jsonc ثم أضف المتغيرات السرية:
-npx wrangler secret put IG_ACCESS_TOKEN
-npx wrangler secret put ADMIN_SECRET
-
-# 3. النشر الفوري
-npx wrangler deploy
-```
-
-> **عند النشر عبر لوحة Cloudflare Dashboard:**
-> - أنشئ Namespace باسم `ig_auto_dm_state` من **Storage & databases → KV**.
-> - أنشئ Worker باسم `orvnza-auto-dm`، والصق محتوى `worker.js` ثم اضغط **Deploy**.
-> - من **Settings → Bindings** اربط `STATE_KV` بـ `ig_auto_dm_state`.
-> - من **Settings → Variables and Secrets** أضف:
->   - `IG_ACCESS_TOKEN` *(Secret)*
->   - `ADMIN_SECRET` *(Secret)*
->   - `IG_USER_ID` *(Text)*
->   - `OWN_USERNAME` *(Text)*
->   - `SHEET_CSV_URL` *(Text)*
-> - من **Settings → Trigger Events → Cron Triggers** أضف الجدول: `*/5 * * * *`.
+### 3) النشر على Netlify
+1. اربط هذا المستودع بموقع جديد على [Netlify](https://app.netlify.com) (Import from Git) — الإعدادات جاهزة في `netlify.toml`، والتخزين يعمل تلقائيًا عبر **Netlify Blobs** بلا أي إعداد إضافي.
+2. من **Site configuration → Environment variables** أضف:
+   - `IG_ACCESS_TOKEN` *(سري)*
+   - `ADMIN_SECRET` *(سري — أي كلمة قوية تختارها لروابط الفحص)*
+   - `IG_USER_ID` · `OWN_USERNAME` · `SHEET_CSV_URL`
+   - اختياري لفيسبوك: `FB_PAGE_ID` · `FB_PAGE_TOKEN`
+   - اختياري للذكاء الاصطناعي: `AI_API_KEY` (مفتاح Groq) · `AI_MODEL`
+3. أعد النشر (Deploys → Trigger deploy) — الجدولة كل ٥ دقائق تعمل تلقائيًا عبر Scheduled Function في `cron.mjs`.
 
 ### 4) الفحص والاختبار الآمن قبل الإطلاق
-افتح الروابط التالية في متصفحك بعد استبدال نطاق الـ Worker وكلمة السر:
+افتح الروابط التالية في متصفحك بعد استبدال نطاق موقعك وكلمة السر:
 
 1. **فحص الاتصال والقواعد (`0` رسائل مرسلة):**
-   `https://orvnza-auto-dm.<your-subdomain>.workers.dev/status?secret=YOUR_ADMIN_SECRET`
+   `https://<your-site>.netlify.app/status?secret=YOUR_ADMIN_SECRET`
 2. **محاكاة جافة (`Dry-Run` — بدون إرسال فعلي):**
-   `https://orvnza-auto-dm.<your-subdomain>.workers.dev/run?dry=1&secret=YOUR_ADMIN_SECRET`
+   `https://<your-site>.netlify.app/run?dry=1&secret=YOUR_ADMIN_SECRET`
 3. **اختبار حقيقي لرسالة واحدة فقط:**
-   `https://orvnza-auto-dm.<your-subdomain>.workers.dev/run?max=1&secret=YOUR_ADMIN_SECRET`
+   `https://<your-site>.netlify.app/run?max=1&secret=YOUR_ADMIN_SECRET`
+4. **اختبار طبقة الذكاء الاصطناعي بسؤال:**
+   `https://<your-site>.netlify.app/ai-test?secret=YOUR_ADMIN_SECRET&q=عندكم حاجة للأطفال؟`
 
 ---
 
 ## 🔒 تنبيه أمان مهم
-**لا ترفع أبداً** التوكن (`IG_ACCESS_TOKEN`) أو كلمة سر الإدارة (`ADMIN_SECRET`) إلى أي مستودع عام على GitHub. استخدم دائماً Cloudflare Secrets.
+**لا ترفع أبداً** أي توكن أو مفتاح (`IG_ACCESS_TOKEN` / `FB_PAGE_TOKEN` / `AI_API_KEY` / `ADMIN_SECRET`) إلى أي مستودع عام على GitHub. مكانها الوحيد هو متغيرات بيئة Netlify.
 
 ## 📄 الرخصة والحقوق
-© **ORVNZA Studio** — بورت Netlify وامتداد فيسبوك والتطوير الجاري. مبني على محرك إنستجرام الأصلي مفتوح المصدر، والحقوق محفوظة لأصحابها كما في ملف `LICENSE`.
+© **ORVNZA Studio** — كل كود هذا المستودع من تطوير ORVNZA Studio.
 مفتوح المصدر برخصة **MIT** — يمكنك التعديل والاستخدام بحرية لحساباتك ومشاريعك.
