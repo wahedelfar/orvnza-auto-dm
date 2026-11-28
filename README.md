@@ -1,3 +1,5 @@
+![ORVNZA Auto DM](docs/social-preview.png)
+
 # ORVNZA Auto DM — رد تلقائي لـ٣ منصات: إنستجرام وفيسبوك وواتساب (24/7)
 
 [![Stars](https://img.shields.io/github/stars/wahedelfar/orvnza-auto-dm?style=social)](https://github.com/wahedelfar/orvnza-auto-dm/stargazers)
