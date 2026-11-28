@@ -41,7 +41,7 @@
 ├── netlify.toml              # إعدادات Netlify وإعادة التوجيه
 ├── ig_rules_template.csv     # قالب جدول القواعد الجاهز للاستيراد في Google Sheets
 ├── LICENSE                   # رخصة MIT — © ORVNZA Studio
-├── .gitignore                # حماية ملفات الأسرار المحلية (.dev.vars / .wrangler)
+├── .gitignore                # حماية ملفات الأسرار المحلية من الرفع
 └── README.md                 # دليل التشغيل والتوثيق
 ```
 
