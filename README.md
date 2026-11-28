@@ -1,6 +1,19 @@
 # ORVNZA Auto DM — رد تلقائي لـ٣ منصات: إنستجرام وفيسبوك وواتساب (24/7)
 
+[![Stars](https://img.shields.io/github/stars/wahedelfar/orvnza-auto-dm?style=social)](https://github.com/wahedelfar/orvnza-auto-dm/stargazers)
+[![Forks](https://img.shields.io/github/forks/wahedelfar/orvnza-auto-dm?style=social)](https://github.com/wahedelfar/orvnza-auto-dm/forks)
+[![License: MIT](https://img.shields.io/github/license/wahedelfar/orvnza-auto-dm)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/wahedelfar/orvnza-auto-dm)](https://github.com/wahedelfar/orvnza-auto-dm/commits/main)
+
 نظام **ORVNZA Studio** للرد التلقائي على **٣ منصات** من مكان واحد وبنفس قواعد **Google Sheets**: يفحص تعليقات **إنستجرام وفيسبوك** كل ٥ دقائق، ومن علّق بكلمة مفتاحية يصله الرد (DM خاص ببطاقة زر في إنستجرام / رد عام في فيسبوك — لأن ميتا تحجب الرد الخاص هناك خلف مراجعة التطبيقات)، وأي تعليق خارج القواعد تتولاه **طبقة ذكاء اصطناعي** ترد من كتالوج منتجاتك الحقيقي أو تتركه بلا رد — ويستقبل رسائل **واتساب** عبر Webhook فوري فيرد عليها في نفس اللحظة. يعمل **24/7** على **Netlify** وبـ **Meta Graph API الرسمي**. بديل عملي مجاني لأدوات الرد المدفوعة، ومكتوب من الصفر بواسطة ORVNZA Studio.
+
+> ⭐ **لو المشروع فادك، نجمة على GitHub بتفرق معانا وبتساعد غيرك يوصله.**
+
+## In English
+
+**ORVNZA Auto DM** is a free, open-source auto-reply engine for **Instagram, Facebook Pages and WhatsApp**, built by ORVNZA Studio and running 24/7 on Netlify's free tier. Every 5 minutes it scans your latest posts' comments and matches them against keyword rules you control from a **Google Sheet** — no dashboard to learn, edit a row from your phone and the bot follows. Matched comments get your rule's message (a button-card DM on Instagram, a public reply on Facebook — Meta gates private replies there behind App Review). Comments that match **no** rule go to an **AI reply layer** (Groq) fed with your real product catalog: it answers price/detail questions in the commenter's language, and stays silent on anything off-topic. WhatsApp replies instantly through a Cloud API webhook. A practical, zero-cost alternative to paid tools like ManyChat for small pages and stores.
+
+- Keyword rules in Google Sheets (Arabic-aware text matching) · Button-card DMs · AI fallback with a real catalog, never invented prices · Safety caps: 5 sends/run, 60/hour, 15-min rate-limit cooldown, 3,000-comment memory · Deploy: import this repo into Netlify, set env vars, done (see the Arabic install steps below).
 
 ## 🌐 المنصات الثلاث | Platforms
 
