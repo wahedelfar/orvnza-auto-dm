@@ -9,70 +9,10 @@
  * webhook is subscribed — the code ships ready.
  */
 import { getStore } from "@netlify/blobs";
+import { readRulesFromCsvUrl, matchRule } from "./_engine.mjs";
 
 const API = "https://graph.facebook.com/v21.0";
 const MAX_SENDS_PER_HOUR = 60;
-
-function normalizeText(text = "") {
-  return String(text)
-    .trim()
-    .toLowerCase()
-    .replace(/[ً-ٰٟـ]/g, "")
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي");
-}
-
-function parseCSV(csvText) {
-  const rows = [];
-  let row = [];
-  let field = "";
-  let inQuotes = false;
-  for (let i = 0; i < csvText.length; i++) {
-    const ch = csvText[i];
-    const next = csvText[i + 1];
-    if (inQuotes) {
-      if (ch === '"' && next === '"') { field += '"'; i++; }
-      else if (ch === '"') inQuotes = false;
-      else field += ch;
-    } else {
-      if (ch === '"') inQuotes = true;
-      else if (ch === ",") { row.push(field); field = ""; }
-      else if (ch === "\r" && next === "\n") { row.push(field); rows.push(row); row = []; field = ""; i++; }
-      else if (ch === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
-      else field += ch;
-    }
-  }
-  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
-  return rows;
-}
-
-async function loadRules() {
-  const url = process.env.SHEET_CSV_URL;
-  if (!url) return [];
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  const rows = parseCSV(await res.text());
-  const rules = [];
-  for (let i = 1; i < rows.length; i++) {
-    const [rawKeywords = "", rawMessage = "", rawActive = "YES"] = rows[i];
-    const active = rawActive.trim().toUpperCase();
-    if (active === "NO" || active === "FALSE" || active === "0") continue;
-    const keywords = rawKeywords.split(/[,،\n]+/).map((k) => normalizeText(k)).filter(Boolean);
-    const dmMessage = rawMessage.trim();
-    if (keywords.length > 0 && dmMessage) rules.push({ keywords, dmMessage });
-  }
-  return rules;
-}
-
-function findRule(text, rules) {
-  const norm = normalizeText(text);
-  if (!norm) return null;
-  for (const rule of rules) {
-    if (rule.keywords.some((kw) => norm.includes(kw))) return rule;
-  }
-  return null;
-}
 
 export default async (req) => {
   const url = new URL(req.url);
@@ -103,7 +43,7 @@ export default async (req) => {
   const nowSec = Math.floor(Date.now() / 1000);
   state.sentTs = (state.sentTs || []).filter((t) => t >= nowSec - 3600);
 
-  const rules = await loadRules();
+  const rules = await readRulesFromCsvUrl(process.env.SHEET_CSV_URL);
   let dirty = false;
 
   for (const entry of body.entry || []) {
@@ -120,7 +60,7 @@ export default async (req) => {
         dirty = true;
 
         if (state.sentTs.length >= MAX_SENDS_PER_HOUR) continue;
-        const rule = findRule(text, rules);
+        const rule = matchRule(rules, text, "");
         if (!rule) continue;
 
         try {
@@ -131,7 +71,7 @@ export default async (req) => {
               messaging_product: "whatsapp",
               to: from,
               type: "text",
-              text: { body: rule.dmMessage, preview_url: true },
+              text: { body: rule.text, preview_url: true },
             }),
           });
           if (res.ok) {

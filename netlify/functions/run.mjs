@@ -1,4 +1,4 @@
-import worker from "./_core.mjs";
+import worker from "./_engine.mjs";
 import { makeEnv } from "./_env.mjs";
 
 export default async (req) => {
